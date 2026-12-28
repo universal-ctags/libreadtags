@@ -1030,25 +1030,6 @@ static const char *readFieldValue (
 	return result;
 }
 
-static int readTagLineSeek (tagFile *const file, const rt_off_t pos)
-{
-	if (readtags_fseek (file->fp, pos, SEEK_SET) < 0)
-	{
-		file->err = errno;
-		return 0;
-	}
-
-	/* read probable partial line */
-	if (!readTagLine (file, &file->err))
-		return 0;
-
-	/* read complete line */
-	if (pos > 0)
-		return readTagLine (file, &file->err);
-
-	return 1;
-}
-
 static int nameComparison (tagFile *const file)
 {
 	int result;
@@ -1071,92 +1052,120 @@ static int nameComparison (tagFile *const file)
 	return result;
 }
 
-static tagResult findFirstNonMatchBefore (tagFile *const file)
+/*
+ * Seek to the first non-empty tag line starting at or after `pos` and
+ * strictly before `limit`.
+ *
+ * Returns 1 if such a line is read into `file->line` (with `file->pos` set
+ * to the start of that line and `file->fp` positioned immediately after it),
+ * or 0 if no such line exists in [pos, limit) or an error occurs (in which
+ * case `file->err` is non-zero).
+ */
+static int readTagLineSeekBounded (tagFile *const file,
+								   const rt_off_t pos,
+								   const rt_off_t limit)
 {
-#define JUMP_BACK 512
-	int more_lines;
-	int comp;
-	rt_off_t start = file->pos;
-	rt_off_t pos = start;
-	do
+	if (pos >= limit)
+		return 0;
+
+	if (pos == 0)
 	{
-		if (pos < (rt_off_t) JUMP_BACK)
-			pos = 0;
-		else
-			pos = pos - JUMP_BACK;
-		more_lines = readTagLineSeek (file, pos);
-		if (more_lines == 0 && file->err)
-			return TagFailure;
-		comp = nameComparison (file);
-	} while (more_lines  &&  comp == 0  &&  pos > 0  &&  pos < start);
-	return TagSuccess;
+		if (readtags_fseek (file->fp, 0, SEEK_SET) < 0)
+		{
+			file->err = errno;
+			return 0;
+		}
+	}
+	else
+	{
+		rt_off_t remaining = limit - pos;
+		int found_nl = 0;
+
+		if (readtags_fseek (file->fp, pos - 1, SEEK_SET) < 0)
+		{
+			file->err = errno;
+			return 0;
+		}
+		while (remaining > 0)
+		{
+			int c = getc (file->fp);
+			if (c == EOF)
+			{
+				if (ferror (file->fp))
+					file->err = errno;
+				return 0;
+			}
+			if (c == '\n')
+			{
+				found_nl = 1;
+				break;
+			}
+			remaining--;
+		}
+		if (!found_nl)
+			return 0;
+	}
+
+	if (!readTagLine (file, &file->err))
+		return 0;
+
+	if (file->pos >= limit)
+		return 0;
+
+	return 1;
 }
 
-static tagResult findFirstMatchBefore (tagFile *const file)
-{
-	tagResult result = TagFailure;
-	int more_lines;
-	rt_off_t start = file->pos;
-	if (findFirstNonMatchBefore (file) != TagSuccess)
-		return TagFailure;
-	do
-	{
-		more_lines = readTagLine (file, &file->err);
-		if (more_lines == 0 && file->err)
-			return TagFailure;
-		if (nameComparison (file) == 0)
-			result = TagSuccess;
-	} while (more_lines  &&  result != TagSuccess  &&  file->pos < start);
-	return result;
-}
-
+/*
+ * Find the first (leftmost) matching tag line using a byte-offset
+ * lower_bound binary search.
+ *
+ * Loop invariants over [lo, hi]:
+ *   - Every valid tag line starting strictly before `lo` compares > 0
+ *     (its tag name is strictly less than the search key).
+ *   - Every valid tag line starting at or after `hi` compares <= 0
+ *     (its tag name is greater than or equal to the search key).
+ */
 static tagResult findBinary (tagFile *const file)
 {
-	tagResult result = TagFailure;
-	rt_off_t lower_limit = 0;
-	rt_off_t upper_limit = file->size;
-	rt_off_t last_pos = 0;
-	rt_off_t pos = upper_limit / 2;
-	while (result != TagSuccess)
+	rt_off_t lo = 0;
+	rt_off_t hi = file->size;
+
+	while (lo < hi)
 	{
-		if (! readTagLineSeek (file, pos))
+		const rt_off_t mid = lo + (hi - lo) / 2;
+
+		if (! readTagLineSeekBounded (file, mid, hi))
 		{
 			if (file->err)
-				break;
-			/* in case we fell off end of file */
-			result = findFirstMatchBefore (file);
-			break;
-		}
-		else if (pos == last_pos)
-		{
-			/* prevent infinite loop if we backed up to beginning of file */
-			break;
+				return TagFailure;
+			hi = mid;
 		}
 		else
 		{
 			const int comp = nameComparison (file);
-			last_pos = pos;
-			if (comp < 0)
+			if (comp > 0)
 			{
-				upper_limit = pos;
-				pos = lower_limit + ((upper_limit - lower_limit) / 2);
+				rt_off_t next_pos = readtags_ftell (file->fp);
+				if (next_pos < 0)
+				{
+					file->err = errno;
+					return TagFailure;
+				}
+				lo = next_pos;
 			}
-			else if (comp > 0)
-			{
-				lower_limit = pos;
-				pos = lower_limit + ((upper_limit - lower_limit) / 2);
-			}
-			else if (pos == 0)
-				result = TagSuccess;
 			else
-			{
-				result = findFirstMatchBefore (file);
-				if (result != TagSuccess && file->err)
-					break;
-			}
+				hi = mid;
 		}
 	}
-	return result;
+
+	if (readTagLineSeekBounded (file, lo, file->size)
+		&& nameComparison (file) == 0)
+		return TagSuccess;
+
+	if (!file->err && readtags_fseek (file->fp, file->size, SEEK_SET) < 0)
+		file->err = errno;
+
+	return TagFailure;
 }
 
 static tagResult findSequentialFull (tagFile *const file,
