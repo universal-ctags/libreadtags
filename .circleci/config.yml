@@ -1,19 +1,19 @@
 version: 2.1
 jobs:
-  fedora42_cmake:
+  fedora45_cmake:
     working_directory: ~/libreadtags
     docker:
-      - image: docker.io/fedora:42
+      - image: docker.io/fedora:45
     steps:
       - run:
           name: Install Git
           command: |
-            yum -y install git
+            dnf -y install git
       - checkout
       - run:
           name: Install build tools
           command: |
-            yum -y install gcc cmake
+            dnf -y install gcc cmake
       - run:
           name: Build
           command: |
@@ -34,20 +34,20 @@ jobs:
             cmake --build build --target install
             test -e /usr/local/include/readtags.h
             test -e /usr/local/lib/libreadtags.so
-  fedora42_autotools:
+  fedora45_autotools:
     working_directory: ~/libreadtags
     docker:
-      - image: docker.io/fedora:42
+      - image: docker.io/fedora:45
     steps:
       - run:
           name: Install Git
           command: |
-            yum -y install git
+            dnf -y install git
       - checkout
       - run:
           name: Install build tools
           command: |
-            yum -y install gcc automake autoconf libtool make
+            dnf -y install gcc automake autoconf libtool make
       - run:
           name: Build
           command: |
@@ -58,20 +58,20 @@ jobs:
           name: Test
           command: |
             make check VERBOSE=1
-  fedora42_distcheck:
+  fedora45_distcheck:
     working_directory: ~/libreadtags
     docker:
-      - image: docker.io/fedora:42
+      - image: docker.io/fedora:45
     steps:
       - run:
           name: Install Git
           command: |
-            yum -y install git
+            dnf -y install git
       - checkout
       - run:
           name: Install build tools
           command: |
-            yum -y install gcc automake autoconf libtool make
+            dnf -y install gcc automake autoconf libtool make
       - run:
           name: Build
           command: |
@@ -84,6 +84,6 @@ jobs:
 workflows:
   build_and_test:
     jobs:
-      - fedora42_cmake
-      - fedora42_autotools
-      - fedora42_distcheck
+      - fedora45_cmake
+      - fedora45_autotools
+      - fedora45_distcheck
