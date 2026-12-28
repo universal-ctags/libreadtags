@@ -1116,13 +1116,23 @@ static int readTagLineSeekBounded (tagFile *const file,
 			return 0;
 	}
 
-	if (!readTagLine (file, &file->err))
-		return 0;
+	while (1)
+	{
+		rt_off_t cur = readtags_ftell (file->fp);
+		if (cur < 0)
+		{
+			file->err = errno;
+			return 0;
+		}
+		if (cur >= limit)
+			return 0;
 
-	if (file->pos >= limit)
-		return 0;
+		if (!readTagLineRaw (file, &file->err))
+			return 0;
 
-	return 1;
+		if (*file->name.buffer != '\0')
+			return 1;
+	}
 }
 
 /*
