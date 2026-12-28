@@ -82,6 +82,8 @@ struct sTagFile {
 			short partial;
 				/* ignoring case */
 			short ignorecase;
+				/* whether the current search uses binary search */
+			unsigned char useBinary;
 	} search;
 		/* miscellaneous extension fields */
 	struct {
@@ -1253,8 +1255,10 @@ static tagResult find (tagFile *const file, tagEntry *const entry,
 		file->err = errno;
 		return TagFailure;
 	}
-	if ((file->sortMethod == TAG_SORTED      && !file->search.ignorecase) ||
-		(file->sortMethod == TAG_FOLDSORTED  &&  file->search.ignorecase))
+	file->search.useBinary =
+		(file->sortMethod == TAG_SORTED      && !file->search.ignorecase) ||
+		(file->sortMethod == TAG_FOLDSORTED  &&  file->search.ignorecase);
+	if (file->search.useBinary)
 	{
 		result = findBinary (file);
 		if (result == TagFailure && file->err)
@@ -1303,8 +1307,7 @@ static tagResult findNextFull (tagFile *const file, tagEntry *const entry,
 static tagResult findNext (tagFile *const file, tagEntry *const entry)
 {
 	return findNextFull (file, entry,
-						 (file->sortMethod == TAG_SORTED      && !file->search.ignorecase) ||
-						 (file->sortMethod == TAG_FOLDSORTED  &&  file->search.ignorecase),
+						 file->search.useBinary,
 						 nameAcceptable, NULL);
 }
 
