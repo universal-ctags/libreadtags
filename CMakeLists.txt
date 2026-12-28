@@ -3,7 +3,7 @@ project(
         readtags
 	#
 	# Synchronize VERSION with the value in configure.ac.
-        VERSION 0.5.0
+        VERSION 0.6.0
         DESCRIPTION "a library for looking up tag entries in tag files"
         HOMEPAGE_URL "https://github.com/universal-ctags/libreadtags"
         LANGUAGES C
@@ -19,7 +19,7 @@ set(API_VERSION 1)
 #
 # Synchronize BUILD_VERSION with the value appended to libreadtags.so.<>.
 # that is built with Autotools.
-set(BUILD_VERSION 1.1.2)
+set(BUILD_VERSION 1.1.3)
 
 # Taken from https://gitlab.kitware.com/cmake/community/-/wikis/contrib/macros/TestInline
 # Inspired from /usr/share/autoconf/autoconf/c.m4
