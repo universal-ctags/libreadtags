@@ -140,7 +140,7 @@ write_tag_line (FILE *fp, const char *name, const char *file,
 }
 
 static int
-test_issue59_reproducer (void)
+test_issue59_reproducer (const char *path)
 {
 	const char *keys[] = {
 		"!_TAG_FILE_FORMAT",
@@ -155,7 +155,7 @@ test_issue59_reproducer (void)
 		""
 	};
 
-	return check_keys ("./long-tag-line.tags", TAG_SORTED,
+	return check_keys (path, TAG_SORTED,
 					   keys, sizeof (keys) / sizeof (keys[0]));
 }
 
@@ -571,38 +571,44 @@ test_unsorted_midfile_pseudo_tag (void)
 int
 main (void)
 {
-	char *srcdir = getenv ("srcdir");
+	const char *srcdir = getenv ("srcdir");
+	char *reproducer = NULL;
+	const char *reproducer_path = "./long-tag-line.tags";
+
 	if (srcdir)
 	{
-		if (chdir (srcdir) == -1)
-		{
-			perror ("chdir");
+		size_t len = strlen (srcdir) + sizeof ("/long-tag-line.tags");
+		reproducer = (char *) malloc (len);
+		if (!reproducer)
 			return 99;
-		}
+		snprintf (reproducer, len, "%s/long-tag-line.tags", srcdir);
+		reproducer_path = reproducer;
 	}
 
-	if (test_issue59_reproducer () != 0)
-		return 1;
-	if (test_long_last_line () != 0)
-		return 1;
-	if (test_huge_flanking_lines () != 0)
-		return 1;
-	if (test_duplicates_at_start () != 0)
-		return 1;
-	if (test_crlf_and_empty_lines () != 0)
-		return 1;
-	if (test_short_escaped_order () != 0)
-		return 1;
-	if (test_canonical_escaped_names () != 0)
-		return 1;
-	if (test_sort_type_change_mid_search () != 0)
-		return 1;
-	if (test_many_leading_empty_lines () != 0)
-		return 1;
-	if (test_foldsorted_non_ascii_locale () != 0)
-		return 1;
-	if (test_unsorted_midfile_pseudo_tag () != 0)
-		return 1;
+	int failed = 0;
+	if (test_issue59_reproducer (reproducer_path) != 0)
+		failed = 1;
+	else if (test_long_last_line () != 0)
+		failed = 1;
+	else if (test_huge_flanking_lines () != 0)
+		failed = 1;
+	else if (test_duplicates_at_start () != 0)
+		failed = 1;
+	else if (test_crlf_and_empty_lines () != 0)
+		failed = 1;
+	else if (test_short_escaped_order () != 0)
+		failed = 1;
+	else if (test_canonical_escaped_names () != 0)
+		failed = 1;
+	else if (test_sort_type_change_mid_search () != 0)
+		failed = 1;
+	else if (test_many_leading_empty_lines () != 0)
+		failed = 1;
+	else if (test_foldsorted_non_ascii_locale () != 0)
+		failed = 1;
+	else if (test_unsorted_midfile_pseudo_tag () != 0)
+		failed = 1;
 
-	return 0;
+	free (reproducer);
+	return failed;
 }
