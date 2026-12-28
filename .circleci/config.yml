@@ -1,4 +1,4 @@
-version: 2
+version: 2.1
 jobs:
   fedora42_cmake:
     working_directory: ~/libreadtags
@@ -82,7 +82,6 @@ jobs:
           command: |
             make distcheck
 workflows:
-  version: 2
   build_and_test:
     jobs:
       - fedora42_cmake
