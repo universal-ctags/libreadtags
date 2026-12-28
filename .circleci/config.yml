@@ -27,7 +27,7 @@ jobs:
       - run:
           name: Run the test cases
           command: |
-            ctest --test-dir build || cat build/Testing/Temporary/LastTest.log
+            ctest --test-dir build --output-on-failure
       - run:
           name: Install
           command: |
