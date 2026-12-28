@@ -81,9 +81,34 @@ jobs:
           name: Test
           command: |
             make distcheck
+  fedora45_asan_ubsan:
+    working_directory: ~/libreadtags
+    docker:
+      - image: docker.io/fedora:45
+    steps:
+      - run:
+          name: Install Git
+          command: |
+            dnf -y install git
+      - checkout
+      - run:
+          name: Install build tools and sanitizers
+          command: |
+            dnf -y install gcc automake autoconf libtool make libasan libubsan
+      - run:
+          name: Build
+          command: |
+            bash ./autogen.sh
+            ./configure CFLAGS="-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer" LDFLAGS="-fsanitize=address,undefined"
+            make
+      - run:
+          name: Test
+          command: |
+            ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 make check VERBOSE=1
 workflows:
   build_and_test:
     jobs:
       - fedora45_cmake
       - fedora45_autotools
       - fedora45_distcheck
+      - fedora45_asan_ubsan
