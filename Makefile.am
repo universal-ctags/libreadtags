@@ -16,4 +16,4 @@ EXTRA_DIST += libreadtags.pc.in
 pkgconfigdir = $(libdir)/pkgconfig
 pkgconfig_DATA = libreadtags.pc
 
-SUBDIRS = . tests
+SUBDIRS = . tests man

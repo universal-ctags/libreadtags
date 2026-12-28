@@ -62,8 +62,12 @@ AC_SUBST([GCOV_CFLAGS])
 AC_PROG_CC_C99
 AC_C_INLINE
 
+AC_CHECK_PROGS([RST2MAN], [rst2man rst2man.py], [no])
+AM_CONDITIONAL([HAVE_RST2MAN], [test "x$RST2MAN" != "xno"])
+
 AC_CONFIG_FILES([Makefile
 		libreadtags.pc
 		libreadtags-uninstalled.pc
+		man/Makefile
 		tests/Makefile])
 AC_OUTPUT

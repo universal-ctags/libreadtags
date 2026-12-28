@@ -78,10 +78,16 @@ struct sTagFile {
 			char *name;
 				/* length of name for partial matches */
 			size_t nameLength;
+				/* canonical escaped form of name for binary search */
+			char *escapedName;
+				/* length of escapedName for partial matches */
+			size_t escapedNameLength;
 				/* performing partial match */
 			short partial;
 				/* ignoring case */
 			short ignorecase;
+				/* whether the current search uses binary search */
+			unsigned char useBinary;
 	} search;
 		/* miscellaneous extension fields */
 	struct {
@@ -212,6 +218,16 @@ int readTagCharacter (const char **const s)
 }
 
 /*
+ * Fold ASCII lowercase letters a-z to A-Z regardless of the caller's
+ * LC_CTYPE locale, matching tags(5) and LC_ALL=C sort -f.
+ */
+READTAGS_INLINE
+int asciiToUpper (int c)
+{
+	return (c >= 'a' && c <= 'z') ? (c - 'a' + 'A') : c;
+}
+
+/*
  * Compare two strings, ignoring case.
  * Return 0 for match, < 0 for smaller, > 0 for bigger
  * Make sure case is folded to uppercase in comparison (like for 'sort -f')
@@ -227,7 +243,7 @@ static int taguppercmp (const char *s1, const char *s2)
 		c1 = (unsigned char)*s1++;
 		c2 = readTagCharacter (&s2);
 
-		result = toupper (c1) - toupper (c2);
+		result = asciiToUpper (c1) - asciiToUpper (c2);
 	} while (result == 0  &&  c1 != '\0'  &&  c2 != '\0');
 	return result;
 }
@@ -241,7 +257,7 @@ static int tagnuppercmp (const char *s1, const char *s2, size_t n)
 		c1 = (unsigned char)*s1++;
 		c2 = readTagCharacter (&s2);
 
-		result = toupper (c1) - toupper (c2);
+		result = asciiToUpper (c1) - asciiToUpper (c2);
 	} while (result == 0  &&  --n > 0  &&  c1 != '\0'  &&  c2 != '\0');
 	return result;
 }
@@ -266,7 +282,7 @@ static int tagncmp (const char *s1, const char *s2, size_t n)
 	int c1, c2;
 	do
 	{
-		c1 = *s1++;
+		c1 = (unsigned char)*s1++;
 		c2 = readTagCharacter (&s2);
 
 		result = c1 - c2;
@@ -986,6 +1002,8 @@ static void terminate (tagFile *const file)
 		free (file->program.version);
 	if (file->search.name != NULL)
 		free (file->search.name);
+	if (file->search.escapedName != NULL)
+		free (file->search.escapedName);
 
 	memset (file, 0, sizeof (tagFile));
 
@@ -1106,24 +1124,159 @@ static int readTagLineSeekBounded (tagFile *const file,
 			return 0;
 	}
 
-	if (!readTagLine (file, &file->err))
-		return 0;
+	while (1)
+	{
+		rt_off_t cur = readtags_ftell (file->fp);
+		if (cur < 0)
+		{
+			file->err = errno;
+			return 0;
+		}
+		if (cur >= limit)
+			return 0;
 
-	if (file->pos >= limit)
-		return 0;
+		if (!readTagLineRaw (file, &file->err))
+			return 0;
 
-	return 1;
+		if (*file->name.buffer != '\0')
+			return 1;
+	}
+}
+
+static int rawuppercmp (const char *s1, const char *s2)
+{
+	int result;
+	int c1, c2;
+	do
+	{
+		c1 = (unsigned char) *s1++;
+		c2 = (unsigned char) *s2++;
+
+		result = asciiToUpper (c1) - asciiToUpper (c2);
+	} while (result == 0 && c1 != '\0' && c2 != '\0');
+	return result;
+}
+
+static int rawnuppercmp (const char *s1, const char *s2, size_t n)
+{
+	int result;
+	int c1, c2;
+	if (n == 0)
+		return -1;
+	do
+	{
+		c1 = (unsigned char) *s1++;
+		c2 = (unsigned char) *s2++;
+
+		result = asciiToUpper (c1) - asciiToUpper (c2);
+	} while (result == 0 && --n > 0 && c1 != '\0' && c2 != '\0');
+	return result;
+}
+
+static int rawcmp (const char *s1, const char *s2)
+{
+	return strcmp (s1, s2);
+}
+
+static int rawncmp (const char *s1, const char *s2, size_t n)
+{
+	if (n == 0)
+		return -1;
+	return strncmp (s1, s2, n);
+}
+
+static int rawNameComparison (const tagFile *const file)
+{
+	if (file->search.ignorecase)
+	{
+		if (file->search.partial)
+			return rawnuppercmp (file->search.escapedName,
+								 file->name.buffer,
+								 file->search.escapedNameLength);
+		else
+			return rawuppercmp (file->search.escapedName,
+								file->name.buffer);
+	}
+	else
+	{
+		if (file->search.partial)
+			return rawncmp (file->search.escapedName,
+							file->name.buffer,
+							file->search.escapedNameLength);
+		else
+			return rawcmp (file->search.escapedName,
+						   file->name.buffer);
+	}
 }
 
 /*
- * Find the first (leftmost) matching tag line using a byte-offset
- * lower_bound binary search.
+ * Escape a regular tag name using Universal Ctags' canonical rules
+ * specified in tags(5) so that raw byte comparisons match the on-disk
+ * sort order of a sorted tags file.
+ */
+static char *escapeTagName (const char *const s)
+{
+	static const char hex[] = "0123456789ABCDEF";
+	size_t len = strlen (s);
+	if (len > (((size_t) -1) - 1) / 4)
+		return NULL;
+	char *buf = (char *) malloc (len * 4 + 1);
+	if (buf == NULL)
+		return NULL;
+
+	char *out = buf;
+	for (size_t i = 0; i < len; i++)
+	{
+		unsigned char c = (unsigned char) s[i];
+		if (i == 0 && (c == ' ' || c == '!'))
+		{
+			*out++ = '\\';
+			*out++ = 'x';
+			*out++ = hex[(c >> 4) & 0xF];
+			*out++ = hex[c & 0xF];
+		}
+		else if ((c > 0x00 && c <= 0x1F) || c == 0x7F || c == '\\')
+		{
+			*out++ = '\\';
+			switch (c)
+			{
+			case '\a': *out++ = 'a'; break;
+			case '\b': *out++ = 'b'; break;
+			case '\t': *out++ = 't'; break;
+			case '\n': *out++ = 'n'; break;
+			case '\v': *out++ = 'v'; break;
+			case '\f': *out++ = 'f'; break;
+			case '\r': *out++ = 'r'; break;
+			case '\\': *out++ = '\\'; break;
+			default:
+				*out++ = 'x';
+				*out++ = hex[(c >> 4) & 0xF];
+				*out++ = hex[c & 0xF];
+				break;
+			}
+		}
+		else
+			*out++ = (char) c;
+	}
+	*out = '\0';
+	return buf;
+}
+
+/*
+ * Find the first (leftmost) matching regular tag line using a byte-offset
+ * lower_bound binary search in raw on-disk byte order.
+ *
+ * Under tags(5) canonical escaping, every non-empty regular tag name begins
+ * with a byte >= 0x22 (leading space 0x20 and '!' 0x21 are escaped as \x20
+ * and \x21, starting with '\' = 0x5C), so leading '!_' pseudo-tags (0x21)
+ * always compare strictly less than `file->search.escapedName` and are
+ * skipped in O(log N) without a linear pre-scan.
  *
  * Loop invariants over [lo, hi]:
- *   - Every valid tag line starting strictly before `lo` compares > 0
- *     (its tag name is strictly less than the search key).
- *   - Every valid tag line starting at or after `hi` compares <= 0
- *     (its tag name is greater than or equal to the search key).
+ *   - Every valid tag line starting strictly before `lo` has
+ *     rawNameComparison > 0 (raw tag name < escaped search key).
+ *   - Every valid tag line starting at or after `hi` has
+ *     rawNameComparison <= 0 (raw tag name >= escaped search key).
  */
 static tagResult findBinary (tagFile *const file)
 {
@@ -1142,7 +1295,7 @@ static tagResult findBinary (tagFile *const file)
 		}
 		else
 		{
-			const int comp = nameComparison (file);
+			const int comp = rawNameComparison (file);
 			if (comp > 0)
 			{
 				rt_off_t next_pos = readtags_ftell (file->fp);
@@ -1159,7 +1312,7 @@ static tagResult findBinary (tagFile *const file)
 	}
 
 	if (readTagLineSeekBounded (file, lo, file->size)
-		&& nameComparison (file) == 0)
+		&& rawNameComparison (file) == 0)
 		return TagSuccess;
 
 	if (!file->err && readtags_fseek (file->fp, file->size, SEEK_SET) < 0)
@@ -1194,7 +1347,13 @@ static tagResult findSequentialFull (tagFile *const file,
 
 static int nameAcceptable (tagFile *const file, void *unused)
 {
-	return (nameComparison (file) == 0);
+	return (!isPseudoTagLine (file->name.buffer)
+			&& nameComparison (file) == 0);
+}
+
+static int rawNameAcceptable (tagFile *const file, void *unused)
+{
+	return (rawNameComparison (file) == 0);
 }
 
 static tagResult findSequential (tagFile *const file)
@@ -1208,6 +1367,12 @@ static tagResult find (tagFile *const file, tagEntry *const entry,
 	tagResult result;
 	if (file->search.name != NULL)
 		free (file->search.name);
+	if (file->search.escapedName != NULL)
+	{
+		free (file->search.escapedName);
+		file->search.escapedName = NULL;
+		file->search.escapedNameLength = 0;
+	}
 	file->search.name = duplicate (name);
 	if (file->search.name == NULL)
 	{
@@ -1233,9 +1398,18 @@ static tagResult find (tagFile *const file, tagEntry *const entry,
 		file->err = errno;
 		return TagFailure;
 	}
-	if ((file->sortMethod == TAG_SORTED      && !file->search.ignorecase) ||
-		(file->sortMethod == TAG_FOLDSORTED  &&  file->search.ignorecase))
+	file->search.useBinary =
+		(file->sortMethod == TAG_SORTED      && !file->search.ignorecase) ||
+		(file->sortMethod == TAG_FOLDSORTED  &&  file->search.ignorecase);
+	if (file->search.useBinary)
 	{
+		file->search.escapedName = escapeTagName (name);
+		if (file->search.escapedName == NULL)
+		{
+			file->err = ENOMEM;
+			return TagFailure;
+		}
+		file->search.escapedNameLength = strlen (file->search.escapedName);
 		result = findBinary (file);
 		if (result == TagFailure && file->err)
 			return TagFailure;
@@ -1283,9 +1457,9 @@ static tagResult findNextFull (tagFile *const file, tagEntry *const entry,
 static tagResult findNext (tagFile *const file, tagEntry *const entry)
 {
 	return findNextFull (file, entry,
-						 (file->sortMethod == TAG_SORTED      && !file->search.ignorecase) ||
-						 (file->sortMethod == TAG_FOLDSORTED  &&  file->search.ignorecase),
-						 nameAcceptable, NULL);
+						 file->search.useBinary,
+						 file->search.useBinary ? rawNameAcceptable : nameAcceptable,
+						 NULL);
 }
 
 static tagResult findPseudoTag (tagFile *const file, int rewindBeforeFinding, tagEntry *const entry)
