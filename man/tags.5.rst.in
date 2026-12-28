@@ -597,14 +597,14 @@ HISTORY
 	``\n``, ``\\`` escapes in extension field values.
 
 Universal Ctags (prior to libreadtags 0.7.0)
-	Imported ``FORMAT`` from Exuberant Ctags as ``tags(5)`` and added
+	Imported ``FORMAT`` from Exuberant Ctags as tags(5) and added
 	inline ``EXCEPTION`` and ``COMMENT`` notes documenting spaces in
 	``{tagname}`` and ``{tagfile}``, additional escapes (``\a``, ``\b``,
 	``\v``, ``\f``, ``\xHH``), leading space/``!`` escaping, digits in
 	field names, and ``--output-format=e-ctags``.
 
 libreadtags 0.7.0 (2026)
-	Began maintaining ``tags(5)`` alongside **libreadtags**\(3) and
+	Began maintaining tags(5) alongside **libreadtags**\(3) and
 	tightened the Universal Ctags ``EXCEPTION`` clauses for binary
 	search:
 
