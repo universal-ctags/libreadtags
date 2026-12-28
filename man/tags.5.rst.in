@@ -588,6 +588,38 @@ away a tag entry which name includes a space or a tab
 character. ``TAG_OUTPUT_MODE`` pseudo-tag tells which format is
 used when ctags generating tags file.
 
+HISTORY
+-------
+
+1998
+	Exuberant Ctags draft proposal (version 0.06 DRAFT) defining format 1
+	and extended format 2 with ``!_`` pseudo-tags and ``\t``, ``\r``,
+	``\n``, ``\\`` escapes in extension field values.
+
+Universal Ctags (prior to libreadtags 0.7.0)
+	Imported ``FORMAT`` from Exuberant Ctags as ``tags(5)`` and added
+	inline ``EXCEPTION`` and ``COMMENT`` notes documenting spaces in
+	``{tagname}`` and ``{tagfile}``, additional escapes (``\a``, ``\b``,
+	``\v``, ``\f``, ``\xHH``), leading space/``!`` escaping, digits in
+	field names, and ``--output-format=e-ctags``.
+
+libreadtags 0.7.0 (2026)
+	Began maintaining ``tags(5)`` alongside **libreadtags**\(3) and
+	tightened the Universal Ctags ``EXCEPTION`` clauses for binary
+	search:
+
+	* Specified raw (escaped) byte-sequence sorting in unsigned C-locale
+	  order (``!_TAG_FILE_SORTED=1``) and ASCII uppercase-folded order
+	  (``!_TAG_FILE_SORTED=2``).
+	* Specified canonical escaping: mandatory short forms (``\a``,
+	  ``\b``, ``\t``, ``\n``, ``\v``, ``\f``, ``\r``, ``\\``) and
+	  two-digit uppercase hexadecimal ``\xHH`` for other bytes in
+	  ``0x01``-``0x1F`` and ``0x7F``, with other bytes written literally.
+	* Clarified that escaping leading space and ``!`` (``\x20`` and
+	  ``\x21``) in regular tag names ensures all regular tags sort
+	  strictly after ``!_`` pseudo-tags.
+	* Added cross-reference to **libreadtags**\(3).
+
 SEE ALSO
 --------
 ctags(1), ctags-client-tools(7), ctags-incompatibilities(7), libreadtags(3), readtags(1)
