@@ -212,6 +212,16 @@ int readTagCharacter (const char **const s)
 }
 
 /*
+ * Fold ASCII lowercase letters a-z to A-Z regardless of the caller's
+ * LC_CTYPE locale, matching tags(5) and LC_ALL=C sort -f.
+ */
+READTAGS_INLINE
+int asciiToUpper (int c)
+{
+	return (c >= 'a' && c <= 'z') ? (c - 'a' + 'A') : c;
+}
+
+/*
  * Compare two strings, ignoring case.
  * Return 0 for match, < 0 for smaller, > 0 for bigger
  * Make sure case is folded to uppercase in comparison (like for 'sort -f')
@@ -227,7 +237,7 @@ static int taguppercmp (const char *s1, const char *s2)
 		c1 = (unsigned char)*s1++;
 		c2 = readTagCharacter (&s2);
 
-		result = toupper (c1) - toupper (c2);
+		result = asciiToUpper (c1) - asciiToUpper (c2);
 	} while (result == 0  &&  c1 != '\0'  &&  c2 != '\0');
 	return result;
 }
@@ -241,7 +251,7 @@ static int tagnuppercmp (const char *s1, const char *s2, size_t n)
 		c1 = (unsigned char)*s1++;
 		c2 = readTagCharacter (&s2);
 
-		result = toupper (c1) - toupper (c2);
+		result = asciiToUpper (c1) - asciiToUpper (c2);
 	} while (result == 0  &&  --n > 0  &&  c1 != '\0'  &&  c2 != '\0');
 	return result;
 }
