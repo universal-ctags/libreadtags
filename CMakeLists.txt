@@ -12,6 +12,7 @@ project(
 set(CMAKE_C_STANDARD 99)
 
 option(LIBREADTAGS_BUILD_SHARED "Build shared/static library" OFF)
+option(LIBREADTAGS_BUILD_MANPAGES "Build and install man pages when rst2man is available" ON)
 
 # You don't have to edit API_VERSION.
 # See https://cmake.org/cmake/help/latest/command/cmake_file_api.html
@@ -92,6 +93,52 @@ foreach(t IN LISTS test_cases)
     COMMAND ${t}
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/tests)
 endforeach()
+
+if(LIBREADTAGS_BUILD_MANPAGES)
+  find_program(RST2MAN_EXECUTABLE NAMES rst2man rst2man.py)
+  if(RST2MAN_EXECUTABLE)
+    message(STATUS "Found rst2man: ${RST2MAN_EXECUTABLE}")
+    include(GNUInstallDirs)
+    set(MAN_BUILD_DIR "${CMAKE_CURRENT_BINARY_DIR}/man")
+    file(MAKE_DIRECTORY "${MAN_BUILD_DIR}")
+
+    set(VERSION "${PROJECT_VERSION}")
+    configure_file(
+      "${CMAKE_CURRENT_SOURCE_DIR}/man/libreadtags.3.rst.in"
+      "${MAN_BUILD_DIR}/libreadtags.3.rst"
+      @ONLY
+    )
+
+    add_custom_command(
+      OUTPUT "${MAN_BUILD_DIR}/libreadtags.3"
+      COMMAND "${RST2MAN_EXECUTABLE}" "${MAN_BUILD_DIR}/libreadtags.3.rst" "${MAN_BUILD_DIR}/libreadtags.3"
+      DEPENDS "${MAN_BUILD_DIR}/libreadtags.3.rst"
+      COMMENT "Generating man page libreadtags.3"
+      VERBATIM
+    )
+
+    add_custom_command(
+      OUTPUT "${MAN_BUILD_DIR}/tags.5"
+      COMMAND "${RST2MAN_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/man/tags.5.rst.in" "${MAN_BUILD_DIR}/tags.5"
+      DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/man/tags.5.rst.in"
+      COMMENT "Generating man page tags.5"
+      VERBATIM
+    )
+
+    add_custom_target(manpages ALL
+      DEPENDS "${MAN_BUILD_DIR}/libreadtags.3" "${MAN_BUILD_DIR}/tags.5"
+    )
+
+    install(FILES "${MAN_BUILD_DIR}/libreadtags.3"
+      DESTINATION "${CMAKE_INSTALL_MANDIR}/man3"
+    )
+    install(FILES "${MAN_BUILD_DIR}/tags.5"
+      DESTINATION "${CMAKE_INSTALL_MANDIR}/man5"
+    )
+  else()
+    message(STATUS "rst2man not found; skipping man pages")
+  endif()
+endif()
 
 #
 # TODO:
